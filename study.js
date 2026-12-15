@@ -39,11 +39,22 @@ function railBadges(ids){
   }).join('')}</div>`;
 }
 const fmtKm=d=>d<1?Math.round(d*1000)+' m':d.toFixed(2)+' km';
+const railMemo=new WeakMap();
 function railAccess(point,stops=stationRecords){
-  const sorted=stops.map(s=>({stop:s,km:distance(s,point)})).sort((a,b)=>a.km-b.km);
-  const close=sorted.filter(t=>t.km<=1);
+  const memo=railMemo.get(point);
+  if(memo?.stops===stops)return memo.access;
+  let nearest;
+  const close=[];
+  for(const stop of stops){
+    const km=distance(stop,point);
+    if(!nearest||km<nearest.km)nearest={stop,km};
+    if(km<=1)close.push({stop,km});
+  }
+  close.sort((a,b)=>a.km-b.km);
   const routes=Array.from(new Set(close.flatMap(t=>t.stop.routeIds||t.stop.lines)));
-  return {close,routes,nearest:sorted[0]};
+  const access={close,routes,nearest};
+  railMemo.set(point,{stops,access});
+  return access;
 }
 function railPanel(point){
   const live=active.has('rail');
@@ -62,12 +73,11 @@ function railPanel(point){
 function nearestStop(point){
   if(!active.has('rail'))return null;
   const p=atlas.project({lng:point[0],lat:point[1]});
-  let nearest=null,best=atlas.pos().zoom<10?7:13;
-  for(const s of stationView){
-    const q=atlas.project(s),d=Math.hypot(p.x-q.x,p.y-q.y);
-    if(d<best){nearest=s;best=d}
-  }
-  return nearest&&byId.get(nearest.id);
+  const limit=atlas.pos().zoom<10?7:13;
+  const nearest=railAccess({lng:point[0],lat:point[1]},stationView).nearest;
+  if(!nearest)return null;
+  const q=atlas.project(nearest.stop);
+  return Math.hypot(p.x-q.x,p.y-q.y)<limit?byId.get(nearest.stop.id):null;
 }
 function railProbe(point,rows){
   switchPage('probe');

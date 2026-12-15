@@ -39,7 +39,7 @@ const examples=new Set((queryParams.get('examples')||'').split(',').filter(k=>['
 let page='layers',chosen=null,previous='layers',category='all',subset=[],saved=new Set(),pendingFrame=false;
 let lastListY=0,lastListCategory='',hasStorage=true;
 try {saved=new Set((JSON.parse(localStorage.getItem('eic-prayer')||'[]')).filter(id=>byId.has(id)))}catch{hasStorage=false}
-const atlas=createAtlas({onReady:ready,onClick:mapClick,onMove:queuePins});
+const atlas=createAtlas({onReady:ready,onClick:mapClick,onMove:movePins,onReset:queuePins});
 const isEIC=r=>r.id.startsWith('eic-');
 const val=r=>r.geometry&&r.layer==='home'?r[nation]:r.metric??r.count;
 function visible(r){
@@ -117,8 +117,13 @@ function refresh(){
 function group(options,current,key){
   return `<div class="group">${Object.entries(options).map(([v,n])=>`<button data-${key}="${v}" aria-pressed="${v===current}">${n}</button>`).join('')}</div>`;
 }
+let previousShapes='';
 function shapes(){
+  atlas.drawRail(active.has('rail')?selectedRoutes:[],active.has('rail')?stationView:[]);
   const sequence=['home','work','study','plant'].filter(k=>active.has(k));
+  const key=[sequence.join(','),nation,gap,[...examples].join(','),chosen?.geometry?chosen.id:''].join('|');
+  if(key===previousShapes)return;
+  previousShapes=key;
   const features=[];
   for(const k of sequence){
     const rows=records.filter(r=>visible(r)&&r.geometry&&r.layer===k);
@@ -135,12 +140,11 @@ function shapes(){
   if(chosen?.layer==='plant')features.push({type:'Feature',geometry:circleAround(chosen,gap),
     properties:{id:'radius',color:labels.plant.color,opacity:.025,district:true,width:1.75}});
   atlas.renderShapeData(features);
-  atlas.drawRail(active.has('rail')?selectedRoutes:[],active.has('rail')?stationView:[]);
 }
 function queuePins(){
   if(!atlas.isReady()||pendingFrame)return;
   pendingFrame=true;
-  requestAnimationFrame(()=>{pendingFrame=false;paintPins()});
+  requestAnimationFrame(()=>{pendingFrame=false;if(atlas.isReady())paintPins()});
 }
 function mapClick(point){
   hideSearch();
@@ -160,15 +164,38 @@ function tipFor(rows,cluster){
   return `${safe(r.name)}<small>${safe(subtitle(r))}</small>`;
 }
 const currentPins=new Map();
+const plane=$('pin-plane');
+let anchor,settlePins;
+// Panning translates the whole plane. Re-cluster only when we approach its
+// pre-rendered edge, change scale substantially, or finish a pinch gesture.
+function movePins(){
+  if(!atlas.isReady()||pendingFrame)return;
+  if(!anchor)return queuePins();
+  const {x,y}=atlas.project(anchor.center);
+  const dz=atlas.pos().zoom-anchor.center.zoom, scale=2**dz;
+  const dx=x-anchor.x*scale,dy=y-anchor.y*scale;
+  if(Math.abs(dz)>.16||Math.abs(x-anchor.x)>112||Math.abs(y-anchor.y)>112){
+    paintPins();
+    return;
+  }
+  if(!$('tip').hidden)$('tip').hidden=true;
+  plane.style.transform='translate3d('+dx+'px,'+dy+'px,0) scale('+scale+')';
+  clearTimeout(settlePins);
+  if(dz)settlePins=setTimeout(queuePins,90);
+}
 function paintPins(){
+  clearTimeout(settlePins);
   $('tip').hidden=true;
+  const center=atlas.pos(),{x,y}=atlas.project(center);
+  anchor={center,x,y};
+  plane.style.transform='';
   const point=r=>({...atlas.project(r),r});
-  const zoom=atlas.pos().zoom;
-  const inRange=({x,y})=>x>=-80&&x<=innerWidth+80&&y>=-80&&y<=innerHeight+80;
+  const zoom=center.zoom,w=innerWidth,h=innerHeight;
+  const inRange=({x,y})=>x>=-210&&x<=w+210&&y>=-210&&y<=h+210;
   const points=records.filter(visible).map(point).filter(inRange);
   const placed=[],used=new Set();
   function overlaps(x,y,d){
-    return placed.some(p=>Math.hypot(p.x-x,p.y-y)<(p.d+d)/2+4);
+    return placed.some(p=>(p.x-x)**2+(p.y-y)**2<((p.d+d)/2+4)**2);
   }
   function place(rows,x,y,d,extra='',label=''){
     const r=rows[0],cluster=rows.length>1,k=r.layer,l=labels[k];
@@ -185,6 +212,7 @@ function paintPins(){
       if(cluster&&(eic||plant))btn.innerHTML+='<span class="multi">'+rows.length+'</span>';
       btn.onclick=()=>{hideSearch();if(cluster)openSubset(rows,plant?'Planting areas':'Nearby churches',true);else openRecord(r);};
       btn.onmouseenter=btn.onfocus=()=>{
+        if(matchMedia('(pointer:coarse)').matches)return;
         const box=btn.getBoundingClientRect(),t=$('tip');
         t.innerHTML=tipFor(rows,cluster);
         t.hidden=false;
@@ -192,11 +220,17 @@ function paintPins(){
         t.style.top=(box.top<78?box.bottom+t.offsetHeight+9:box.top-9)+'px';
       };
       btn.onmouseleave=btn.onblur=()=>$('tip').hidden=true;
-      $('pin-layer').append(btn);
+      plane.append(btn);
       currentPins.set(id,btn);
     }
     btn.classList.toggle('selected',r===chosen);
-    btn.style.cssText=`left:${x}px;top:${y}px;${palette(k)};--diam:${d}px;z-index:${r===chosen?9:eic?3:cluster?2:1}`;
+    btn.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-50%)';
+    if(btn.style.getPropertyValue('--diam')!==d+'px'){
+      btn.style.setProperty('--diam',d+'px');
+      btn.style.setProperty('--color',l.color);
+      btn.style.setProperty('--tint',l.tint);
+      btn.style.zIndex=eic?3:cluster?2:1;
+    }
     placed.push({x,y:y-((!cluster||eic)&&k==='church'?15:0),d});
     if(label)placed.push({x,y:y+19,d:54});
     used.add(id);
@@ -261,11 +295,14 @@ function compact(c){
   $('collapse').ariaLabel=small.matches&&c?'Show layers':'Collapse panel';
 }
 function switchPage(p){
+  listObserver?.disconnect();
+  listObserver=null;
   page=p;
   probe=null;
   if(p!=='detail')chosen=null;
   $('main-panel').hidden=p!=='layers';
   $('sub-panel').hidden=p==='layers';
+  if(p==='layers')$('sub-panel').replaceChildren();
   $('panel').classList.toggle('detail-mode',p==='detail'||p==='probe');
   $('map-tab').setAttribute('aria-pressed',!['list','saved','subset'].includes(p));
   $('list-tab').setAttribute('aria-pressed',['list','subset'].includes(p));
@@ -303,6 +340,34 @@ function row(r,metric=true){
   const desc=numeric?(k==='home'?(r.level==='district'?'Administrative district':'Department')+' · '+nationalities[nation]:k==='school'?subtitle(r):r.area):subtitle(r);
   return `<button class="item" data-id="${r.id}" style="${palette(k)}"><span class="iconbox">${icon(r.level==='clue'?'map-pin':l.icon)}</span><span class="copy"><b>${safe(r.name)}</b><small>${safe(desc)}</small></span>${numeric?`<span class="number">${format(val(r))}</span>`:icon('chevron-right')}</button>`;
 }
+let listObserver,lastRendered=0;
+function renderDirectory(present,cat,restore){
+  const directory=$('sub-panel').querySelector('.directory');
+  if(!present.length)return;
+  const more=document.createElement('button');
+  more.className='secondary next-page';
+  let count=0;
+  function append(amount){
+    if(!directory.isConnected)return;
+    more.remove();
+    const batch=present.slice(count,count+amount);
+    directory.insertAdjacentHTML('beforeend',batch.map(r=>row(r,cat!=='all')).join(''));
+    count+=batch.length;
+    lastRendered=count;
+    if(count<present.length){
+      more.textContent='Show more · '+(present.length-count)+' left';
+      directory.append(more);
+      listObserver?.observe(more);
+    }else listObserver?.disconnect();
+  }
+  more.onclick=()=>append(48);
+  if('IntersectionObserver' in window){
+    listObserver=new IntersectionObserver(entries=>{
+      if(entries.some(e=>e.isIntersecting)&&more.isConnected)append(48);
+    },{root:$('sub-panel'),rootMargin:'500px 0px'});
+  }
+  append(present.length<=90?present.length:restore?Math.max(48,lastRendered):48);
+}
 function openList(cat='all',restore=false){
   category=cat;
   switchPage('list');
@@ -329,7 +394,8 @@ function openList(cat='all',restore=false){
   if(examples.has(cat))descriptions[cat]+=' Each place has a documented example of English use. The count still covers all nationalities in the indicator.';
   const isolate=cat==='all'?'':`<button class="list-only" data-only="${cat}">${icon('map')}Show only this layer</button>`;
   const empty='<div class="empty">No layers selected. Choose a category above to explore places.</div>';
-  $('sub-panel').innerHTML=heading('Places · '+present.length)+`<div class="filters">${buttons}</div>${filters}<p class="small list-note">${descriptions[cat]}</p>${isolate}<div class="directory">${present.map(r=>row(r,cat!=='all')).join('')||empty}</div>`;
+  $('sub-panel').innerHTML=heading('Places · '+present.length)+`<div class="filters">${buttons}</div>${filters}<p class="small list-note">${descriptions[cat]}</p>${isolate}<div class="directory">${present.length?'':empty}</div>`;
+  renderDirectory(present,cat,restore);
   if(restore)$('sub-panel').scrollTop=lastListY;
 }
 function openSaved(){
@@ -417,7 +483,7 @@ function detailBody(r){
 function saveLabel(r){return saved.has(r.id)?icon('check')+'Saved to prayer list':icon('bookmark')+'Save to prayer list'}
 function focusRecord(r){
   let target=r.layer==='plant'?Math.max(9,Math.min(11.9,Math.log2(Math.max(150,Math.min(innerWidth-offset()[0]*2-95,innerHeight-offset()[1]*2-150))*24/gap))):r.level==='department'?9.4:r.level==='district'?10.1:r.layer==='church'?14.8:12.4;
-  atlas.go([r.lng,r.lat],target,offset());
+  atlas.go([r.lng,r.lat],atlas.isLite()?Math.min(13,target):target,offset());
 }
 function openRecord(r,move=true){
   if(page!=='detail'){
@@ -492,6 +558,8 @@ function modal(title,content){
 function sources(){
   modal('Sources & methods',`<p>Church Planting Map for EIC Paris · Île-de-France<br>Public sources reviewed 15 December 2026.</p>
     <p>These layers help us decide where to visit, pray and listen. Ask local churches who already serves the area. A blank spot can mean incomplete coverage.</p>
+    <h3>Using Lite</h3>
+    <p>Tap the lightning bolt to switch between street detail and a lightweight map of towns and rivers. The app remembers your choice on this device. After the first online load, Lite keeps the study layers, search and prayer list available offline while browser storage is retained. Open the PDF and external sources online.</p>
     <h3>International churches</h3>
     <p>${CHURCHES.length} Protestant or evangelical congregations, including ${CHURCHES.filter(hasEnglish).length} with evidence of a service or interpretation in English. We use a broad Protestant definition including Anglican, Lutheran, Pentecostal and Seventh-day Adventist churches. Check service times before visiting. Numbers in orange circles group nearby churches.</p>
     <h3>Planting opportunities</h3>
@@ -511,7 +579,7 @@ function sources(){
     <h3>How to read the map</h3>
     <p>Darkness compares counts within one layer. Where colours overlap, select the area to see each measure. Markers are spaced and grouped at low zoom. Use List for all entries, including areas beyond the current view.</p>
     <p><a href="https://github.com/cnartatez-lgtm/eic-planting-map/blob/main/church-sources.md" target="_blank" rel="noopener">Church directory and sources</a> · <a href="https://github.com/cnartatez-lgtm/eic-planting-map/blob/main/research-rail.md" target="_blank" rel="noopener">Rail network</a> · <a href="https://github.com/cnartatez-lgtm/eic-planting-map/blob/main/research-residents.md" target="_blank" rel="noopener">Residents and schools</a> · <a href="https://github.com/cnartatez-lgtm/eic-planting-map/blob/main/research-places.md" target="_blank" rel="noopener">Work and study</a></p>
-    <p class="small">Boundaries from <a href="https://geo.api.gouv.fr/decoupage-administratif/communes" target="_blank" rel="noopener">Etalab</a> and <a href="https://opendata.paris.fr/explore/dataset/arrondissements/" target="_blank" rel="noopener">Paris Open Data</a>. Addresses from the <a href="https://adresse.data.gouv.fr/outils/api-doc/adresse" target="_blank" rel="noopener">Base Adresse Nationale</a>. Mapping by OpenFreeMap and OpenStreetMap contributors.</p>`);
+    <p class="small">Boundaries from <a href="https://geo.api.gouv.fr/decoupage-administratif/communes" target="_blank" rel="noopener">Etalab</a> and <a href="https://opendata.paris.fr/explore/dataset/arrondissements/" target="_blank" rel="noopener">Paris Open Data</a>. Addresses from the <a href="https://adresse.data.gouv.fr/outils/api-doc/adresse" target="_blank" rel="noopener">Base Adresse Nationale</a>. Mapping by OpenFreeMap and OpenStreetMap contributors. Lite uses simplified boundaries and a <a href="https://data.iledefrance.fr/explore/dataset/reseau-hydrographique-principal-simplifie-dile-de-france1/" target="_blank" rel="noopener">regional river network</a> from AESN / IAU îdF (1999, Licence Ouverte 2.0) for orientation.</p>`);
 }
 function share(){
   if(!atlas.isReady())return;

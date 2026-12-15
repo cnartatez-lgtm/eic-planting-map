@@ -4,6 +4,14 @@
 
 A map of Île-de-France for prayer, local research and conversations with existing congregations. Reviewed 15 December 2026.
 
+## Install EIC Map
+
+Open the [map](https://cnartatez-lgtm.github.io/eic-planting-map/) online in Chrome on Android, tap **Install app** (the download arrow on narrow screens) and confirm. You can also use Chrome’s menu to install the app on your home screen. On iPhone or iPad, use **Share → Add to Home Screen** in Safari.
+
+Tap **⚡ Lite** for faster navigation on tablets and phones. It keeps the same study layers, filters and saved places on a simplified map of towns, boundaries and rivers. Tap again for street details. The device remembers your preference.
+
+Once the first online load and offline download finish, Lite works without an internet connection while the browser retains the site data. Detailed streets, source links and the PDF need a connection. Download the PDF separately for offline reading. Opening the installed app on another device starts a separate prayer list.
+
 ## Explore the region
 
 - Combine layers or search for a church, town, district, postcode or station. The globe shows Île-de-France and the target returns to Greater Paris.
@@ -48,10 +56,14 @@ Static HTML, CSS and JavaScript. No build, account or API key is required. Serve
 - `data/residents.js` contains census estimates and geometry, community references and grouped school programmes. `data/towns.js` supplies offline place search.
 - `data/rail.js` contains lines and stations. `study.js` calculates nearby rail connections and planting suggestions.
 - When data changes, refresh the review date, counts, notes, atlas and expected values in the checks. Run `node check-data.cjs` from the project root to validate the snapshot.
+- `data/landmarks.js` stores simplified, delta-encoded boundary lines and river paths. These lines are for visual orientation. The planting and containment checks still use the study boundaries.
+- `sw.js` caches a versioned set of app files in the scope of this GitHub Pages project. Bump the cache revision on each release and include any new local dependencies in `FILES`. Run `node check-install.cjs` to validate the offline list and manifest. To test offline use, serve the site over HTTPS or localhost, open it online, wait for the service worker to activate and reload in airplane mode.
 
-The map requires an internet connection for the base cartography. The app has no analytics or sign-in. GitHub Pages serves the files. The browser requests map tiles from OpenFreeMap or, in fallback mode, OpenStreetMap.
+The app has no analytics or sign-in. GitHub Pages serves the files. The detailed map requests tiles and glyphs from OpenFreeMap. The offline download excludes external tiles and the PDF.
 
 ## Credits
+
+The Lite basemap includes the [simplified regional river network](https://data.iledefrance.fr/explore/dataset/reseau-hydrographique-principal-simplifie-dile-de-france1/) from AESN / IAU îdF, L’Institut Paris Region, 1999 geography, dataset updated 16 February 2021, Licence Ouverte 2.0. Paths have been simplified further for small screens.
 
 MapLibre GL JS, OpenFreeMap Positron styling adapted for EIC, © OpenMapTiles, map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Leaflet provides the WebGL-free fallback. Administrative boundaries and town names come from [Etalab](https://geo.api.gouv.fr/decoupage-administratif/communes), [Paris Open Data](https://opendata.paris.fr/explore/dataset/arrondissements/) and [French administrative boundaries](https://www.data.gouv.fr/datasets/contours-administratifs). The [Base Adresse Nationale](https://adresse.data.gouv.fr/outils/api-doc/adresse) supports address geocoding.
 

@@ -7,10 +7,14 @@
   <meta name="description" content="Explore international churches, workplaces, student communities and residential patterns across Île-de-France. A map for prayer and church planting by EIC Paris.">
   <title>Church Planting Map · EIC Paris</title>
   <link rel="icon" href="assets/eic.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/app-180.png">
+  <meta name="apple-mobile-web-app-title" content="EIC Map">
+  <meta name="mobile-web-app-capable" content="yes">
+  <script src="boot.js?v=3"></script>
   <link rel="stylesheet" href="vendor/maplibre-gl.css">
   <link rel="stylesheet" href="vendor/leaflet.css">
-  <link rel="stylesheet" href="app.css?v=2">
-  <script defer src="vendor/maplibre-gl.js"></script>
+  <link rel="stylesheet" href="app.css?v=3">
   <script defer src="assets/style.js"></script>
   <script defer src="assets/icons.js"></script>
   <script defer src="data/towns.js"></script>
@@ -19,14 +23,15 @@
   <script defer src="data/places.js"></script>
   <script defer src="data/residents.js"></script>
   <script defer src="data/rail.js"></script>
-  <script defer src="cartography.js?v=2"></script>
-  <script defer src="study.js"></script>
-  <script defer src="app.js?v=2"></script>
+  <script defer src="cartography.js?v=3"></script>
+  <script defer src="study.js?v=3"></script>
+  <script defer src="app.js?v=3"></script>
+  <script defer src="install.js?v=3"></script>
 </head>
 <body>
   <main>
     <div id="map" aria-label="Interactive map of Île-de-France"></div>
-    <div id="pin-layer" aria-label="Locations on the map"><span id="probe" hidden></span></div>
+    <div id="pin-layer" aria-label="Locations on the map"><div id="pin-plane"><span id="probe" hidden></span></div></div>
     <aside id="panel" class="surface" aria-label="Map controls">
       <header class="brand">
         <img src="assets/eic.svg" alt="" width="44" height="45">
@@ -53,6 +58,7 @@
     </aside>
     <button id="restore" class="surface" title="Open panel" aria-label="Open panel" hidden><img src="assets/eic.svg" alt="" width="32"><i data-icon="panel-left-open"></i></button>
     <nav id="view" aria-label="View and share">
+      <button id="install" class="surface" title="Install EIC Map" aria-label="Install EIC Map" hidden><i data-icon="download"></i><span>Install app</span></button>
       <div class="surface line switcher">
         <button id="map-tab" aria-pressed="true"><i data-icon="map"></i>Map</button>
         <button id="list-tab" aria-pressed="false"><i data-icon="list"></i>List</button>
@@ -60,6 +66,9 @@
       <button id="share" class="surface square" aria-label="Share this map" title="Share this map" data-icon="share-2"></button>
     </nav>
     <nav id="tools" aria-label="Map tools">
+      <button id="lite" class="surface square" aria-pressed="false" aria-label="Lightweight map" title="Lightweight map">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg>Lite
+      </button>
       <button id="fullscreen" class="surface square" aria-label="Full screen" title="Full screen" data-icon="maximize"></button>
       <button id="region" class="surface square" aria-label="Show all Île-de-France" title="Show all Île-de-France" data-icon="globe"></button>
       <button id="home" class="surface square" aria-label="Recenter on Greater Paris" title="Recenter on Greater Paris" data-icon="locate"></button>
@@ -76,6 +85,7 @@
     <div id="map-status" role="status" hidden></div>
     <div id="tip" class="surface" hidden></div>
     <div id="toast" role="status" hidden></div>
+    <button id="update" class="surface" hidden>Update available · Reload</button>
     <dialog id="dialog" class="surface"></dialog>
     <noscript>Enable JavaScript to open the interactive map.</noscript>
   </main>

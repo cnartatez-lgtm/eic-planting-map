@@ -1,0 +1,33 @@
+{
+  "name": "Church Planting Map · EIC Paris",
+  "short_name": "EIC Map",
+  "description": "Explore churches, international communities and rail connections across Île-de-France for prayer and church planting.",
+  "lang": "en",
+  "id": "/eic-planting-map/",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#cd5a13",
+  "background_color": "#f2f0e9",
+  "icons": [
+    {
+      "src": "assets/app-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/app-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/app-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
