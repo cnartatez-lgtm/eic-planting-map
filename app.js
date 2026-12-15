@@ -1,11 +1,13 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const small=matchMedia('(max-width:740px)');
+const small=matchMedia('(max-width:740px), (min-width:741px) and (max-width:1024px) and (orientation:portrait)');
 const format=n=>Number(n).toLocaleString('en-GB');
 const icon=(name,size=19)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]||''}</svg>`;
 const safe=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const labels={
-  church:{name:'International churches',short:'Churches',desc:`${CHURCHES.length} congregations across the region`,icon:'church',color:'#cd5a13',tint:'#fff0e5'},
+  church:{name:'International churches',short:'Churches',desc:'Protestant & evangelical',icon:'church',color:'#cd5a13',tint:'#fff0e5'},
+  plant:{name:'Planting opportunities',short:'Planting',desc:'Church gaps & residential clues',icon:'star',color:'#aa345c',tint:'#ffebf0'},
+  rail:{name:'Rail connections',short:'Rail',desc:'Métro, RER & Transilien',icon:'train-front',color:'#254b64',tint:'#e6f0f6'},
   work:{name:'Work hubs',short:'Work',desc:'Non-French workers · 2023 census',icon:'briefcase-business',color:'#396baf',tint:'#eaf1fc'},
   study:{name:'International students',short:'Students',desc:'University enrolments · 2024–25',icon:'graduation-cap',color:'#008478',tint:'#e2f5ef'},
   home:{name:'Residential areas',short:'Residents',desc:'British, US & Canadian residents',icon:'house',color:'#8058ad',tint:'#f2ecfa'},
@@ -15,17 +17,21 @@ const keys=Object.keys(labels);
 const palette=k=>`--color:${labels[k].color};--tint:${labels[k].tint}`;
 const withLayer=(rows,layer,level)=>rows.map(r=>({...r,layer,level}));
 const {departments,districts,areas,programs,region}=RESIDENTS;
+const candidates=buildCandidates();
 const records=[
   ...withLayer(CHURCHES,'church','venue'),
+  ...candidates,
   ...PLACES.map(r=>({...r,geometry:ZONES[r.id.split('-')[1]]})),
   ...withLayer(departments,'home','department'),...withLayer(districts,'home','district'),
   ...withLayer(areas,'home','clue'),...withLayer(programs,'school','programme')
 ];
-const byId=new Map(records.map(r=>[r.id,r]));
+const byId=new Map([...records,...stationRecords].map(r=>[r.id,r]));
 const hasEnglish=r=>r.language?.includes('English')&&!r.language.includes('to confirm');
 const nationalities={total:'All three',uk:'British',us:'US',ca:'Canadian'};
 const languages={all:'All churches · '+CHURCHES.length,english:'English · '+CHURCHES.filter(hasEnglish).length};
 const queryParams=new URLSearchParams(location.hash.slice(1));
+setRailFilter(queryParams);
+let gap=[3,5,8].includes(+queryParams.get('gap'))?+queryParams.get('gap'):3;
 const active=new Set(queryParams.has('layers')?queryParams.get('layers').split(',').filter(k=>keys.includes(k)):['church']);
 let nation=Object.hasOwn(nationalities,queryParams.get('nation'))?queryParams.get('nation'):'total';
 let churchFilter=queryParams.get('english')==='1'?'english':'all';
@@ -38,6 +44,7 @@ const isEIC=r=>r.id.startsWith('eic-');
 const val=r=>r.geometry&&r.layer==='home'?r[nation]:r.metric??r.count;
 function visible(r){
   if(!active.has(r.layer))return false;
+  if(r.layer==='plant'&&r.nearest.km<gap)return false;
   if(r.layer==='church'&&churchFilter==='english')return hasEnglish(r);
   if(examples.has(r.layer)&&!r.english)return false;
   return r.level!=='clue'||nation==='total'||r.group===nation;
@@ -47,13 +54,14 @@ function ready(){
   const selected=byId.get(queryParams.get('place'));
   if(center[0]>.2&&center[0]<4.7&&center[1]>47.45&&center[1]<50.12&&center[2]>=7&&center[2]<=18){
     atlas.go(center.slice(0,2),center[2],[0,0],true);
-  } else home(true);
+  } else if(active.has('plant'))fitCandidates(true);
+  else home(true);
   if(selected) openRecord(selected,false);
   refresh();
 }
 function offset(){
   if(small.matches){
-    const y=page==='detail'?Math.min($('panel').getBoundingClientRect().height,innerHeight*.61):110;
+    const y=['detail','probe'].includes(page)?$('panel').getBoundingClientRect().height:110;
     return [0,(y-70)/2];
   }
   return [$('panel').hidden?0:Math.min(innerWidth*.205,185),0];
@@ -62,6 +70,16 @@ function home(instant=false){
   const areaWidth=Math.max(300,innerWidth-(small.matches?0:380));
   const z=Math.min(11.4,Math.max(9.65,Math.log2(areaWidth/0.505)));
   atlas.go([2.316,48.861],z,offset(),instant);
+}
+function fitCandidates(instant=false){
+  const rows=candidates.filter(r=>r.nearest.km>=gap);
+  if(!rows.length)return;
+  const lng=rows.map(r=>r.lng),lat=rows.map(r=>r.lat);
+  const left=Math.min(...lng),right=Math.max(...lng),top=Math.max(...lat),bottom=Math.min(...lat);
+  const width=innerWidth-(small.matches?86:520);
+  const z=Math.log2(Math.max(200,width)*360/512/Math.max(.35,right-left));
+  const move=offset();
+  atlas.go([(left+right)/2,(top+bottom)/2],Math.max(7.5,Math.min(z,10.6)),[move[0]-22,move[1]],instant);
 }
 function toast(message){
   $('toast').textContent=message;
@@ -72,16 +90,15 @@ function toast(message){
 function refresh(){
   $('layers').innerHTML=keys.map(k=>{
     const l=labels[k];
-    const description=examples.has(k)?'With examples of English use':k==='church'&&active.has(k)?(churchFilter==='english'?'Services or interpretation':'English & multilingual services'):l.desc;
-    const options=k==='church'&&active.has(k)?group(languages,churchFilter,'worship'):'';
+    const description=examples.has(k)?'With examples of English use':l.desc;
+    const options=!active.has(k)?'':k==='church'?group(languages,churchFilter,'worship'):
+      k==='plant'?plantOptions():k==='rail'?railControls():k==='home'?group(nationalities,nation,'nation'):'';
     return `<button class="layer" style="${palette(k)}" role="switch" aria-checked="${active.has(k)}" data-layer="${k}"><span class="iconbox">${icon(l.icon)}</span><span class="copy"><b>${l.name}</b><small>${description}</small></span><span class="toggle"></span></button>${options}`;
   }).join('');
   $('all').textContent=active.size===keys.length?'Clear all':'Show all';
   $('active-total').textContent=active.size;
   $('saved-total').textContent=saved.size;
   const homeOn=active.has('home');
-  $('res-filter').hidden=!homeOn;
-  $('res-filter').innerHTML=homeOn?group(nationalities,nation,'nation'):'';
   const hints=[];
   if(homeOn)hints.push('Dashed borders mark districts. Lettered pins are local leads.');
   if(active.has('study')||active.has('work'))hints.push('Select a shaded area to see its counts.');
@@ -101,21 +118,24 @@ function group(options,current,key){
   return `<div class="group">${Object.entries(options).map(([v,n])=>`<button data-${key}="${v}" aria-pressed="${v===current}">${n}</button>`).join('')}</div>`;
 }
 function shapes(){
-  const sequence=['home','work','study'].filter(k=>active.has(k));
+  const sequence=['home','work','study','plant'].filter(k=>active.has(k));
   const features=[];
   for(const k of sequence){
     const rows=records.filter(r=>visible(r)&&r.geometry&&r.layer===k);
-    const max=Math.max(...rows.map(val));
+    const max=k==='plant'?1:Math.max(...rows.map(val));
     for(const r of rows){
       const emphasis=chosen===r;
-      const weight=Math.sqrt(val(r)/max);
+      const weight=k==='plant'?(4-r.rank)/3:Math.sqrt(val(r)/max);
       const alpha=sequence.length>1?.66:1;
-      const opacity=emphasis?.4:r.level==='district'?0:(.065+.31*weight)*alpha;
+      const opacity=emphasis?.32:r.level==='district'?0:(.055+.29*weight)*alpha;
       features.push({type:'Feature',geometry:r.geometry,properties:{id:r.id,color:labels[k].color,opacity,
-        district:r.level==='district',width:emphasis?3:r.level==='district'?1.5:1}});
+        district:r.level==='district',width:emphasis?3:k==='plant'?2:r.level==='district'?1.5:1}});
     }
   }
+  if(chosen?.layer==='plant')features.push({type:'Feature',geometry:circleAround(chosen,gap),
+    properties:{id:'radius',color:labels.plant.color,opacity:.025,district:true,width:1.75}});
   atlas.renderShapeData(features);
+  atlas.drawRail(active.has('rail')?selectedRoutes:[],active.has('rail')?stationView:[]);
 }
 function queuePins(){
   if(!atlas.isReady()||pendingFrame)return;
@@ -126,11 +146,15 @@ function mapClick(point){
   hideSearch();
   if(small.matches&&page==='layers'&&!$('panel').classList.contains('compact')){compact(true);return;}
   const rows=records.filter(r=>visible(r)&&r.geometry&&containsPoint(r.geometry,point));
+  const station=nearestStop(point);
+  if(station)return openRecord(station);
+  if(active.has('rail'))return railProbe(point,rows);
   if(!rows.length){showLayers();return;}
   if(rows.length===1)openRecord(rows[0],false);
   else openSubset(rows,'Layers here');
 }
 function tipFor(rows,cluster){
+  if(cluster&&rows[0].layer==='plant')return rows.length+' areas · Select to compare';
   if(cluster)return `${rows.length} churches · Select to explore`;
   const r=rows[0];
   return `${safe(r.name)}<small>${safe(subtitle(r))}</small>`;
@@ -150,16 +174,16 @@ function paintPins(){
     const r=rows[0],cluster=rows.length>1,k=r.layer,l=labels[k];
     const id=rows.map(a=>a.id).join('|')+':'+extra+':'+label+':'+nation;
     let btn=currentPins.get(id);
-    const eic=isEIC(r);
+    const eic=isEIC(r),plant=k==='plant';
     if(!btn){
       btn=document.createElement('button');
-      btn.className='pin '+(cluster&&!eic?'cluster':k)+(eic?' eic':'')+(r===chosen?' selected':'')+' '+extra;
-      const name=cluster?(eic?r.name+' and nearby churches':rows.length+' nearby churches'):r.name;
+      btn.className='pin '+(cluster&&!eic&&!plant?'cluster':k)+(eic?' eic':'')+(r===chosen?' selected':'')+' '+extra;
+      const name=cluster?(plant?rows.length+' planting areas':eic?r.name+' and nearby churches':rows.length+' nearby churches'):r.name;
       btn.setAttribute('aria-label',name);
-      const symbol=eic?'<img src="assets/eic.svg" alt="">':cluster?rows.length:r.level==='clue'?r.group.toUpperCase():icon(l.icon);
+      const symbol=eic?'<img src="assets/eic.svg" alt="">':cluster&&!plant?rows.length:r.level==='clue'?r.group.toUpperCase():icon(l.icon);
       btn.innerHTML=`<span class="dot">${symbol}</span>${label?`<span class="placename">${safe(label)}</span>`:''}`;
-      if(cluster&&eic)btn.innerHTML+='<span class="multi">'+rows.length+'</span>';
-      btn.onclick=()=>{hideSearch();if(cluster)openSubset(rows,'Nearby churches',true);else openRecord(r);};
+      if(cluster&&(eic||plant))btn.innerHTML+='<span class="multi">'+rows.length+'</span>';
+      btn.onclick=()=>{hideSearch();if(cluster)openSubset(rows,plant?'Planting areas':'Nearby churches',true);else openRecord(r);};
       btn.onmouseenter=btn.onfocus=()=>{
         const box=btn.getBoundingClientRect(),t=$('tip');
         t.innerHTML=tipFor(rows,cluster);
@@ -196,8 +220,25 @@ function paintPins(){
     const blocked=groups.some(h=>g!==h&&Math.abs(h.x-g.x)<(label.length*3.2+23)&&Math.abs(h.y-g.y-21)<32);
     place(g.rows,g.x,g.y,d,'',blocked?'':label);
   }
-  // An area always remains clickable, even if a more detailed marker covers its label.
-  const other=points.filter(p=>p.r.layer!=='church');
+  const plantGroups=[];
+  for(const p of points.filter(p=>p.r.layer==='plant').sort((a,b)=>Number(b.r===chosen)-Number(a.r===chosen))){
+    const nearby=plantGroups.find(g=>Math.hypot(g.x-p.x,g.y-p.y)<(zoom<9.5?33:41));
+    if(nearby)nearby.rows.push(p.r);
+    else plantGroups.push({rows:[p.r],x:p.x,y:p.y});
+  }
+  for(const g of plantGroups){
+    place(g.rows,g.x,g.y,zoom<9.5?28:35,g.rows.some(r=>r.rank===1)?'first':'explore');
+  }
+  if(chosen?.layer==='rail'){
+    const p=atlas.project(chosen);
+    place([chosen],p.x,p.y,34,'',chosen.name);
+  }
+  if(probe){
+    const p=atlas.project(probe);
+    $('probe').style.cssText='left:'+p.x+'px;top:'+p.y+'px';
+  }
+  $('probe').hidden=!probe;
+  const other=points.filter(p=>!['church','plant'].includes(p.r.layer));
   const strength=r=>r===chosen?10:r.level==='clue'?1.2:r.level==='district'?.5:
     Math.sqrt(val(r)/({home:17700,work:28000,study:15000,school:8}[r.layer]));
   other.sort((a,b)=>strength(b.r)-strength(a.r));
@@ -221,10 +262,11 @@ function compact(c){
 }
 function switchPage(p){
   page=p;
+  probe=null;
   if(p!=='detail')chosen=null;
   $('main-panel').hidden=p!=='layers';
   $('sub-panel').hidden=p==='layers';
-  $('panel').classList.toggle('detail-mode',p==='detail');
+  $('panel').classList.toggle('detail-mode',p==='detail'||p==='probe');
   $('map-tab').setAttribute('aria-pressed',!['list','saved','subset'].includes(p));
   $('list-tab').setAttribute('aria-pressed',['list','subset'].includes(p));
   $('mobile-list').setAttribute('aria-pressed',p==='list');
@@ -244,6 +286,11 @@ function heading(name,back=false){
   return `<div class="line subheading">${back?`<button class="plain" data-back aria-label="Go back">${icon('arrow-left')}</button>`:''}<h2>${safe(name)}</h2><button class="plain" data-close title="Back to map" aria-label="Back to map">${icon('x')}</button></div>`;
 }
 function subtitle(r){
+  if(r.layer==='plant'){
+    const connections=railAccess(r).routes.map(k=>routeIndex.get(k).name);
+    return priorityLabels[r.rank]+' · '+fmtKm(r.nearest.km)+' to nearest listed church · '+(connections.join(', ')||'No rail')+' within 1 km';
+  }
+  if(r.layer==='rail')return r.area;
   if(r.layer==='church')return r.area+' · '+r.language;
   if(r.level==='clue')return nationalities[r.group]+' community lead · '+r.source.split(' · ')[0];
   if(r.layer==='home')return (r.level==='district'?'District':'Department')+' · '+format(val(r))+' '+(nation==='total'?'UK, US & Canadian':nationalities[nation])+' residents';
@@ -259,21 +306,25 @@ function row(r,metric=true){
 function openList(cat='all',restore=false){
   category=cat;
   switchPage('list');
-  const present=cat==='all'?records.filter(visible):records.filter(r=>r.layer===cat&&
+  const present=cat==='rail'?stationView.map(s=>byId.get(s.id)):cat==='all'?records.filter(visible):records.filter(r=>r.layer===cat&&
+    (cat!=='plant'||r.nearest.km>=gap)&&
     (cat!=='church'||churchFilter==='all'||hasEnglish(r))&&
     (!examples.has(cat)||r.english)&&
     (r.level!=='clue'||nation==='total'||r.group===nation));
   const buttons=['all',...keys].map(k=>`<button data-cat="${k}" style="${k==='all'?'':palette(k)}" aria-pressed="${cat===k}">${k==='all'?'On map':labels[k].short}</button>`).join('');
   const descriptions={
-    all:'All selected layers across Île-de-France. Choose a category to see its complete list.',
+    all:'Places across the selected layers. Rail stops are listed separately under Rail.',
+    plant:'Town halls at least '+gap+' km from a listed international Protestant or evangelical church. Check local congregations before drawing conclusions.',
+    rail:'Regular stations and interchanges across Île-de-France. Use search to find a station by name.',
     church:'Includes services and interpretation on request or on selected dates. Check with each church before visiting.',
     work:'Estimated non-French workers in 2023 by workplace, ranked by count.',
     study:'International mobility enrolments in 2024–25 by registration area, ranked by count.',
     home:'Residents by nationality in 2023. District totals are already included in the departments. Local leads have no population estimate.',
     school:'British and American programmes by area in the 2026 education directory.'
   };
-  if(cat!=='all')present.sort((a,b)=>(b.level==='department')-(a.level==='department')||(val(b)||0)-(val(a)||0)||a.name.localeCompare(b.name));
+  if(!['all','plant'].includes(cat))present.sort((a,b)=>(b.level==='department')-(a.level==='department')||(val(b)||0)-(val(a)||0)||a.name.localeCompare(b.name));
   const filters=cat==='church'?group(languages,churchFilter,'language'):cat==='home'?group(nationalities,nation,'nation'):
+    cat==='plant'?group({3:'3 km',5:'5 km',8:'8 km'},String(gap),'gap'):cat==='rail'?railControls():
     ['study','work'].includes(cat)?group({all:'All areas',en:'English examples'},examples.has(cat)?'en':'all','examples'):'';
   if(examples.has(cat))descriptions[cat]+=' Each place has a documented example of English use. The count still covers all nationalities in the indicator.';
   const isolate=cat==='all'?'':`<button class="list-only" data-only="${cat}">${icon('map')}Show only this layer</button>`;
@@ -300,6 +351,8 @@ function openSubset(rows,title,zoomIn=false){
 }
 function prayer(r){
   switch(r.layer){
+    case 'plant':return 'Pray for wisdom about '+r.name+'. Which local leaders could help verify the languages families use, existing ministries and practical Sunday journeys?';
+    case 'rail':return 'Pray for people travelling through '+r.name+'. Ask how the Sunday service pattern affects families who rely on these lines.';
     case 'church':return 'Pray for the leaders and members of '+r.name+'. Ask how EIC could serve alongside them and welcome newcomers together.';
     case 'work':return 'Pray for people commuting to '+r.name+'. Ask local churches which working hours and transport routes shape the week here.';
     case 'study':return 'Pray for students arriving in '+r.area+' without local friendships. Ask campus groups where students live and how they could share a meal with a local family.';
@@ -316,7 +369,14 @@ function detailBody(r){
   const l=labels[r.layer],clue=r.level==='clue',res=r.layer==='home'&&!clue;
   const title=clue?nationalities[r.group]+' community lead':res?(r.level==='department'?'Department':'Administrative district'):l.name;
   let stat='',note='',detail=r.detail;
-  if(r.layer==='church'){
+  if(r.layer==='rail'){
+    stat=railBadges(r.lines);
+    note='The marker represents a station area. Select a line to trace it across the region.';
+  }else if(r.layer==='plant'){
+    stat=plantSummary(r);
+    detail='The dashed circle marks the '+gap+' km test around the town hall. The shaded boundary covers the municipality.';
+    note='Planning hypothesis only. Nationality and school provision are indirect indicators of English use.';
+  }else if(r.layer==='church'){
     stat=`<b style="font-size:17px">${safe(r.language)}</b>${safe(r.tradition)}`;
     note=r.precision==='approximate'?'Approximate location. Confirm the venue and service language before visiting.':'Check the linked source for service times and language arrangements.';
   }else if(res){
@@ -338,15 +398,17 @@ function detailBody(r){
   const adjacent=records.filter(a=>a!==r&&a.layer==='church'&&distance(a,r)<6).sort((a,b)=>distance(a,r)-distance(b,r)).slice(0,3);
   const local=records.filter(a=>a!==r&&a.geometry&&containsPoint(a.geometry,[r.lng,r.lat]));
   const contextual=res?records.filter(a=>a.level==='clue'&&containsPoint(r.geometry,[a.lng,a.lat])&&(nation==='total'||nation===a.group)):local;
+  if(r.layer==='plant')contextual.unshift(byId.get(r.programme.id));
   const related=`${contextual.length?`<div class="note"><h3>${res?'Local leads':'Other layers here'}</h3>${contextual.map(a=>row(a,false)).join('')}</div>`:''}
     ${!res&&adjacent.length?`<div class="note"><h3>Nearby churches</h3><p class="small">Within 6 km of the marker, in a straight line.</p>${adjacent.map(a=>row(a,false)).join('')}</div>`:''}`;
   return `<article class="detail" style="${palette(r.layer)}">
     <div class="tag">${icon(clue?'map-pin':l.icon)}${title} · ${r.yearBasis==='checked'||!r.year?'Checked ':''}${r.year||2026}</div>
     <h2>${safe(r.name)}</h2><p class="address">${safe(r.address||r.area||'Île-de-France')}</p>
-    <div class="stat">${stat}</div><p>${safe(detail)}</p>
+    ${r.layer==='plant'?stat:`<div class="stat">${stat}</div>`}<p>${safe(detail)}</p>
     <a class="source" href="${safe(r.url)}" target="_blank" rel="noopener noreferrer">${safe(r.source)} ${icon('external-link')}</a>
     ${r.id==='ignite-paris'?'<a class="source" href="https://churchedin.com/church/ignite-church-paris" target="_blank" rel="noopener noreferrer">Language listing · ChurchedIn ↗</a>':''}
     <p class="small">${note}</p>
+    ${res||r.layer==='rail'?'':railPanel(r)}
     ${r.english?`<div class="note"><h3>English in this area</h3><p>${safe(r.english.text)}</p><a class="source" href="${safe(r.english.url)}" target="_blank" rel="noopener noreferrer">${safe(r.english.label)} ${icon('external-link')}</a></div>`:''}
     <div class="note"><h3>${icon('heart-handshake')}For prayer</h3><p>${safe(prayer(r))}</p></div>
     <div class="actions"><button class="primary" data-save="${r.id}">${saveLabel(r)}</button><button class="secondary" data-focus aria-label="Focus on this area" title="Focus on this area">${icon('focus')}</button></div>
@@ -354,7 +416,7 @@ function detailBody(r){
 }
 function saveLabel(r){return saved.has(r.id)?icon('check')+'Saved to prayer list':icon('bookmark')+'Save to prayer list'}
 function focusRecord(r){
-  let target=r.level==='department'?9.4:r.level==='district'?10.1:r.layer==='church'?14.8:12.4;
+  let target=r.layer==='plant'?Math.max(9,Math.min(11.9,Math.log2(Math.max(150,Math.min(innerWidth-offset()[0]*2-95,innerHeight-offset()[1]*2-150))*24/gap))):r.level==='department'?9.4:r.level==='district'?10.1:r.layer==='church'?14.8:12.4;
   atlas.go([r.lng,r.lat],target,offset());
 }
 function openRecord(r,move=true){
@@ -364,6 +426,10 @@ function openRecord(r,move=true){
     lastListY=$('sub-panel').scrollTop;
   }
   active.add(r.layer);
+  if(r.layer==='plant'&&r.nearest.km<gap)gap=3;
+  if(r.layer==='rail'&&!stationView.some(s=>s.id===r.id)){
+    Object.keys(modes).forEach(k=>shownModes.add(k));lineFilter='';updateRail();
+  }
   if(!r.english)examples.delete(r.layer);
   if(r.layer==='church'&&!hasEnglish(r))churchFilter='all';
   if(r.level==='clue'&&nation!=='total'&&r.group!==nation)nation='total';
@@ -399,7 +465,7 @@ function exportList(){
 }
 
 const fold=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
-const searchRecords=records.map(r=>({r,name:fold(r.name),terms:fold([r.name,r.area,r.address,r.tradition,r.language,r.layer,r.detail].filter(Boolean).join(' '))}));
+const searchRecords=[...records,...stationRecords].map(r=>({r,name:fold(r.name),terms:fold([r.name,r.area,r.address,r.tradition,r.language,r.layer,r.layer==='rail'?'':r.detail].filter(Boolean).join(' '))}));
 const towns=TOWNS.map(([name,id,lng,lat,zip])=>({name,id,lng,lat,zip,norm:fold(name)}));
 function search(){
   const q=fold($('query').value);
@@ -427,7 +493,12 @@ function sources(){
   modal('Sources & methods',`<p>Church Planting Map for EIC Paris · Île-de-France<br>Public sources reviewed 15 December 2026.</p>
     <p>These layers help us decide where to visit, pray and listen. Ask local churches who already serves the area. A blank spot can mean incomplete coverage.</p>
     <h3>International churches</h3>
-    <p>${CHURCHES.length} congregations, including ${CHURCHES.filter(hasEnglish).length} with evidence of a service or interpretation in English. Each entry links to a church, denomination or directory. Check dates before visiting. Numbers in orange circles group nearby churches.</p>
+    <p>${CHURCHES.length} Protestant or evangelical congregations, including ${CHURCHES.filter(hasEnglish).length} with evidence of a service or interpretation in English. We use a broad Protestant definition including Anglican, Lutheran, Pentecostal and Seventh-day Adventist churches. Check service times before visiting. Numbers in orange circles group nearby churches.</p>
+    <h3>Planting opportunities</h3>
+    <p>We start with 31 municipalities and Paris districts with British or American school programmes. We exclude those with a listed church inside their boundaries. We measure the straight-line distance from each town hall to the closest church in the full directory, including churches with unconfirmed English services. The minimum starts at 3 km. Hiding church pins does not change this calculation.</p>
+    <p>A filled star marks a first visit where there are at least two programmes and the share of UK, US and Canadian nationals in the wider census area reaches the regional average of ${(100*region.total/region.population).toFixed(2)}%. We use the smallest available census district or department. An outlined star means one or both criteria need more support. The thresholds are planning choices. Local ministries may be missing, and families may commute.</p>
+    <h3>Rail connections</h3>
+    <p><a href="${railSource}" target="_blank" rel="noopener">Île-de-France Mobilités stations</a> and <a href="https://data.iledefrance-mobilites.fr/explore/dataset/traces-du-reseau-ferre-idf/" target="_blank" rel="noopener">line paths</a>, October 2026, checked against December service. Licence Ouverte 2.0. The map shows 16 Métro, 5 RER and 9 Transilien lines. Select a station or tap any point to count lines within 1 km. The map uses straight-line distances and regular service, without live departures.</p>
     <h3>Work hubs</h3>
     <p>The <a href="${PLACES.find(r=>r.layer==='work').url}" target="_blank" rel="noopener">INSEE 2023 census</a> estimates 966,164 foreign nationals working in the region. The 72 areas with at least 3,000 each account for about 65% of that estimate. Counts are rounded to ten.</p>
     <h3>International students</h3>
@@ -439,13 +510,18 @@ function sources(){
     <p>The <a href="${programs[0].url}" target="_blank" rel="noopener">2026 education directory</a> lists 55 British and 18 American programmes in 31 areas. Symbols mark municipalities or arrondissements. No pupil addresses or enrolment counts are shown.</p>
     <h3>How to read the map</h3>
     <p>Darkness compares counts within one layer. Where colours overlap, select the area to see each measure. Markers are spaced and grouped at low zoom. Use List for all entries, including areas beyond the current view.</p>
-    <p><a href="research-residents.md" target="_blank">Residential and school methods</a> · <a href="research-places.md" target="_blank">Work and study methods</a></p>
+    <p><a href="https://github.com/cnartatez-lgtm/eic-planting-map/blob/main/church-sources.md" target="_blank" rel="noopener">Church directory and sources</a> · <a href="https://github.com/cnartatez-lgtm/eic-planting-map/blob/main/research-rail.md" target="_blank" rel="noopener">Rail network</a> · <a href="https://github.com/cnartatez-lgtm/eic-planting-map/blob/main/research-residents.md" target="_blank" rel="noopener">Residents and schools</a> · <a href="https://github.com/cnartatez-lgtm/eic-planting-map/blob/main/research-places.md" target="_blank" rel="noopener">Work and study</a></p>
     <p class="small">Boundaries from <a href="https://geo.api.gouv.fr/decoupage-administratif/communes" target="_blank" rel="noopener">Etalab</a> and <a href="https://opendata.paris.fr/explore/dataset/arrondissements/" target="_blank" rel="noopener">Paris Open Data</a>. Addresses from the <a href="https://adresse.data.gouv.fr/outils/api-doc/adresse" target="_blank" rel="noopener">Base Adresse Nationale</a>. Mapping by OpenFreeMap and OpenStreetMap contributors.</p>`);
 }
 function share(){
   if(!atlas.isReady())return;
   const {lng,lat,zoom}=atlas.pos();
   const params=new URLSearchParams({layers:[...active].join(','),lng:lng.toFixed(5),lat:lat.toFixed(5),z:zoom.toFixed(2),nation});
+  if(active.has('plant'))params.set('gap',gap);
+  if(active.has('rail')){
+    params.set('modes',[...shownModes].join(','));
+    if(lineFilter)params.set('line',lineFilter);
+  }
   if(chosen)params.set('place',chosen.id);
   if(examples.size)params.set('examples',[...examples].join(','));
   if(churchFilter==='english')params.set('english','1');
@@ -462,6 +538,17 @@ function share(){
     toast('Map link copied');
   };
 }
+function selectRail(line){
+  lineFilter=routeIndex.has(line)?line:'';
+  if(lineFilter)shownModes.add(routeIndex.get(lineFilter).mode);
+  updateRail();
+  active.add('rail');
+  refresh();
+  if(page==='list')openList('rail');
+}
+document.addEventListener('change',e=>{
+  if(e.target.matches('[data-route]'))selectRail(e.target.value);
+});
 document.addEventListener('click',e=>{
   if(!e.target.closest('#find'))hideSearch();
   const b=e.target.closest('button');
@@ -470,6 +557,7 @@ document.addEventListener('click',e=>{
   if(a.layer){
     active.has(a.layer)?active.delete(a.layer):active.add(a.layer);
     refresh();
+    if(a.layer==='plant'&&active.has('plant'))fitCandidates();
     document.querySelector('[data-layer="'+a.layer+'"]').focus({preventScroll:true});
   }
   if(a.id)openRecord(byId.get(a.id));
@@ -480,8 +568,27 @@ document.addEventListener('click',e=>{
     toast(t.name);
   }
   if(a.cat)openList(a.cat);
-  if(a.only){active.clear();active.add(a.only);showLayers()}
+  if(a.only){active.clear();active.add(a.only);showLayers();if(a.only==='plant')fitCandidates()}
   if(a.worship){churchFilter=a.worship;refresh()}
+  if(a.gap){
+    gap=+a.gap;
+    active.add('plant');refresh();
+    if(page==='list')openList('plant');else fitCandidates();
+  }
+  if(a.mode){
+    if(shownModes.has(a.mode)){
+      if(shownModes.size===1){toast('Keep one mode selected or switch off Rail connections.');return}
+      shownModes.delete(a.mode);
+    }else shownModes.add(a.mode);
+    selectRail('');
+  }
+  if(a.track){selectRail(a.track);showLayers();toast(routeIndex.get(a.track).name)}
+  if('network' in a){
+    active.add('rail');
+    const r=chosen;
+    showLayers();
+    if(r)atlas.go([r.lng,r.lat],12.2,offset());
+  }
   if(a.examples){
     if(a.examples==='en')examples.add(category);else examples.delete(category);
     active.add(category);refresh();openList(category);
@@ -560,7 +667,10 @@ document.addEventListener('keydown',e=>{
   else if(page==='detail')back();
   else showLayers();
 });
-small.onchange=()=>{compact(small.matches&&page==='layers');queuePins()};
+small.onchange=()=>{
+  compact(small.matches&&page==='layers');
+  requestAnimationFrame(()=>{if(chosen)focusRecord(chosen);queuePins()});
+};
 window.addEventListener('resize',queuePins);
 document.querySelectorAll('[data-icon]').forEach(node=>node.innerHTML=icon(node.dataset.icon));
 compact(small.matches);

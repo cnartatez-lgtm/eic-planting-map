@@ -9,22 +9,24 @@
   <link rel="icon" href="assets/eic.svg">
   <link rel="stylesheet" href="vendor/maplibre-gl.css">
   <link rel="stylesheet" href="vendor/leaflet.css">
-  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="app.css?v=2">
   <script defer src="vendor/maplibre-gl.js"></script>
   <script defer src="assets/style.js"></script>
   <script defer src="assets/icons.js"></script>
   <script defer src="data/towns.js"></script>
-  <script defer src="data/zones.js"></script>
-  <script defer src="data/churches.js"></script>
+  <script defer src="data/zones.js?v=2"></script>
+  <script defer src="data/churches.js?v=2"></script>
   <script defer src="data/places.js"></script>
   <script defer src="data/residents.js"></script>
-  <script defer src="cartography.js"></script>
-  <script defer src="app.js"></script>
+  <script defer src="data/rail.js"></script>
+  <script defer src="cartography.js?v=2"></script>
+  <script defer src="study.js"></script>
+  <script defer src="app.js?v=2"></script>
 </head>
 <body>
   <main>
     <div id="map" aria-label="Interactive map of Île-de-France"></div>
-    <div id="pin-layer" aria-label="Locations on the map"></div>
+    <div id="pin-layer" aria-label="Locations on the map"><span id="probe" hidden></span></div>
     <aside id="panel" class="surface" aria-label="Map controls">
       <header class="brand">
         <img src="assets/eic.svg" alt="" width="44" height="45">
@@ -33,17 +35,17 @@
       </header>
       <section id="main-panel">
         <div id="find">
-          <div class="field"><i data-icon="search"></i><input id="query" type="search" placeholder="Search churches or places" aria-label="Search churches or places" autocomplete="off" spellcheck="false"><button class="plain" id="clear" hidden aria-label="Clear search" data-icon="x"></button></div>
+          <div class="field"><i data-icon="search"></i><input id="query" type="search" placeholder="Search churches, places or stations" aria-label="Search churches, places or stations" autocomplete="off" spellcheck="false"><button class="plain" id="clear" hidden aria-label="Clear search" data-icon="x"></button></div>
           <div id="matches" class="surface" hidden></div>
         </div>
         <div id="layers-wrap">
           <div class="line heading"><h2>Map layers</h2><button class="link" id="all">Show all</button></div>
           <div id="layers"></div>
-          <div id="res-filter" hidden></div>
           <div id="layer-key" hidden></div>
         </div>
         <footer>
           <button id="bookmarks"><i data-icon="bookmark"></i>Prayer list <span id="saved-total">0</span></button>
+          <a id="print" href="EIC-Paris-Planting-Atlas.pdf" target="_blank" rel="noopener" title="Open the printable atlas"><i data-icon="file-down"></i>PDF</a>
           <button id="about"><i data-icon="info"></i>Sources</button>
         </footer>
       </section>
